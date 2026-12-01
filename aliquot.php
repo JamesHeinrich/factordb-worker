@@ -68,6 +68,8 @@ do {
 	$URL_fetch .= '&max_digits='.$CONFIG['max_digits'];
 	if ($CONFIG['pretest']) {
 		$URL_fetch .= '&pretest_ratio='.number_format($CONFIG['pretest_ratio'], 4);
+	} else {
+		$URL_fetch .= '&return_pretest_ratio=1';
 	}
 	$URL_fetch .= '&gimps_login='.$CONFIG['gimps_login'];
 //echo $URL_fetch."\n";
@@ -86,11 +88,7 @@ do {
 	$curl_info = curl_getinfo($ch);
 	if ($curl_info['http_code'] == 200) {
 		foreach (explode("\n", $curl_output) as $workline) {
-			if ($CONFIG['pretest']) {
-				[$bignumber, $pretested] = array_pad(explode(',', trim($workline), 2), 2, '');
-			} else {
-				$bignumber = trim($workline);
-			}
+			[$bignumber, $pretested] = array_pad(explode(',', trim($workline), 2), 2, '');
 			if ($bignumber) {
 				if (ctype_digit($bignumber)) {
 					$command  = (IS_WINDOWS ? '' : 'nice -n 19 ');
@@ -102,9 +100,9 @@ do {
 						$command .= ' -max_nfs '.$CONFIG['max_siqs'];
 						$command .= ' -plan custom';
 						$command .= ' -pretest_ratio '.number_format($CONFIG['pretest_ratio'], 4);
-						if ($pretested) {
-							$command .= ' -work '.number_format(floatval($pretested) * strlen($bignumber), 1);
-						}
+					}
+					if ($pretested) {
+						$command .= ' -work '.number_format(floatval($pretested) * strlen($bignumber), 1);
 					}
 //echo $command."\n";
 
@@ -177,9 +175,9 @@ do {
 var_dump($curl_output);
 var_dump($curl_info);
 											echo date('Y-m-d H:i:s').' '.$CONFIG['api_url'].' did not return valid JSON'."\n";
-//exit;
 											echo date('Y-m-d H:i:s').' trying again in '.$CONFIG['sleep_seconds'].'s'."\n";
 											sleep($CONFIG['sleep_seconds']);
+//exit;
 										}
 										echo 'Reported C'.strlen($bignumber).' '.$bignumber.' to '.$CONFIG['api_url']."\n\n".str_repeat('~', 50)."\n\n";
 									} elseif ($curl_info['http_code'] == 0) {
@@ -208,7 +206,6 @@ exit;
 						}
 					} else {
 						echo $errmsg = "\n\n\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n".date('Y-m-d H:i:s')."\n\n".$output."\n\n".'Did not find ***factorization:*** in output (err line '.__LINE__.')'."\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n";
-						exit(1);
 					}
 				} else {
 					echo $URL_fetch."\n";
