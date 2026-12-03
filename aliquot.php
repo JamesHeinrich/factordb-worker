@@ -1,19 +1,64 @@
 <?php
-$CONFIG = [
-	'gimps_login'     => '', // ** REQUIRED **
-	'yafu_executable' => 'yafu-x64.exe',
-	'min_digits'      =>  70,
-	'max_digits'      => 120,
-	'fetch_at_once'   =>   1,
-	'sleep_seconds'   =>  65,
-	'pretest'         => false, // should normally be FALSE, can set to TRUE to enable pretest-only pre-factoring of composites
-	'pretest_ratio'   => 0.25,  // only applies for "pretest" mode, for normal use set "plan" in yafu.ini
-	'max_siqs'        =>  80,   // only applies for "pretest" mode, for normal use set "plan" in yafu.ini
-	'log_factors'     => 'aliquot_factorization.txt', // set to emptystring to disable
+// mersenne.ca/aliquot work fetch/submit script
+// James Heinrich <james@mersenne.ca>
+// https://www.mersenneforum.org/node/1114574
+// last-modified: 2026-12-03
+
+$configFileName = 'aliquot.json';
+$CONFIG = [];
+$configJSONtext = '';
+if (is_readable($configFileName)) {
+	if ($configJSONtext = trim(file_get_contents($configFileName))) {
+		if ((substr($configJSONtext, 0, 1) == '{') && (substr($configJSONtext, -1, 1) == '}')) {
+			$CONFIG = json_decode($configJSONtext, true);
+			if (json_last_error() != JSON_ERROR_NONE) {
+				echo 'invalid JSON in '.realpath($configFileName)."\n:".json_last_error_msg()."\n";
+				exit(1);
+			}
+		}
+	}
+}
+define('IS_WINDOWS', (strtoupper(substr(PHP_OS, 0, 3)) == 'WIN'));
+$configDefaults = [
+	'gimps_login'     =>    '',   // ** REQUIRED **
+	'yafu_executable' => __DIR__.DIRECTORY_SEPARATOR.'yafu'.(IS_WINDOWS ? '-x64.exe' : ''), // can be relative or absolute filename
+	'min_digits'      =>    70,  // what range of composites you want to work on
+	'max_digits'      =>   140,  // what range of composites you want to work on
+	'fetch_at_once'   =>     1,  // how many composites to download and work on at once, the default of one is recommended
+	'sleep_seconds'   =>    35,  // if an error is encountered
+	'pretest'         => false,  // should normally be FALSE, can set to TRUE to enable pretest-only pre-factoring of composites
+	'pretest_ratio'   =>  0.30,  // only applies for "pretest" mode, for normal use set "plan" in yafu.ini
+	'max_siqs'        =>    80,  // only applies for "pretest" mode, for normal use set "plan" in yafu.ini
+	'log_factors'     => '',     // set to emptystring to disable
 	'api_url'         => 'https://www.mersenne.ca/aliquot/index.php',
 ];
-define('IS_WINDOWS', (strtoupper(substr(PHP_OS, 0, 3)) == 'WIN'));
+foreach ($configDefaults as $key => $value) {
+	if (!isset($CONFIG[$key])) {
+		$CONFIG[$key] = $value;
+	}
+}
+$configJSONtextNew = trim(json_encode($CONFIG, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+$configError = false;
+if (empty($CONFIG['gimps_login'])) {
+	echo 'Missing or invalid $CONFIG[gimps_login], please edit '.$configFileName."\n";
+	$configError = true;
+}
+if (!is_readable($CONFIG['yafu_executable']) || !is_executable($CONFIG['yafu_executable'])) {
+	echo 'Missing or invalid $CONFIG[yafu_executable]: '.$CONFIG['yafu_executable'].', please edit '.$configFileName."\n";
+	$configError = true;
+}
+if ($configError) {
+	if (!file_exists($configFileName)) {
+		file_put_contents($configFileName, $configJSONtextNew);
+	}
+	exit(1);
+}
+if ($configJSONtextNew != $configJSONtext) {
+	file_put_contents($configFileName, $configJSONtextNew);
+}
+
 $OPENSSL_ENABLED = (function_exists('openssl_get_cert_locations') && ($openssl_get_cert_locations = openssl_get_cert_locations()) && file_exists($openssl_get_cert_locations['default_cert_file'] ?? ''));
+
 
 function FilesCleanup() {
 	global $CONFIG;
@@ -72,7 +117,6 @@ do {
 		$URL_fetch .= '&return_pretest_ratio=1';
 	}
 	$URL_fetch .= '&gimps_login='.$CONFIG['gimps_login'];
-//echo $URL_fetch."\n";
 	$ch = curl_init($URL_fetch);
 	curl_setopt_array($ch, [
 		CURLOPT_CONNECTTIMEOUT => 10,
@@ -104,7 +148,6 @@ do {
 					if ($pretested) {
 						$command .= ' -work '.number_format(floatval($pretested) * strlen($bignumber), 1);
 					}
-//echo $command."\n";
 
 					$output = '';
 					if ($pipe = popen($command, 'rb')) {
@@ -177,7 +220,6 @@ var_dump($curl_info);
 											echo date('Y-m-d H:i:s').' '.$CONFIG['api_url'].' did not return valid JSON'."\n";
 											echo date('Y-m-d H:i:s').' trying again in '.$CONFIG['sleep_seconds'].'s'."\n";
 											sleep($CONFIG['sleep_seconds']);
-//exit;
 										}
 										echo 'Reported C'.strlen($bignumber).' '.$bignumber.' to '.$CONFIG['api_url']."\n\n".str_repeat('~', 50)."\n\n";
 									} elseif ($curl_info['http_code'] == 0) {
@@ -206,6 +248,15 @@ exit;
 						}
 					} else {
 						echo $errmsg = "\n\n\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n".date('Y-m-d H:i:s')."\n\n".$output."\n\n".'Did not find ***factorization:*** in output (err line '.__LINE__.')'."\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n\n";
+// 2026-11-22: weird crashing bug in YAFU
+//if (strpos($output, 'starting SIQS on c'.strlen($bignumber).': '.$bignumber)) {
+if (strpos($output, 'starting SIQS on c')) {
+	file_put_contents('YAFU_crash.txt', date('Y-m-d H:i:s ').$bignumber."\n", FILE_APPEND);
+	echo 'Nov-2026 YAFU bug detected, sleeping 10 seconds and trying again'."\n";
+	sleep(10);
+} else {
+	exit(1);
+}
 					}
 				} else {
 					echo $URL_fetch."\n";
